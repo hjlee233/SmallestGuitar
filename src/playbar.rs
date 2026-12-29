@@ -14,6 +14,11 @@ pub const SCORE_EXTS: [&str; 3] = ["musicxml", "mxl", "xml"];
 /// `scores/` folders to look in: working directory, next to the exe, and the
 /// project root when running from `target/release`.
 fn score_dirs() -> Vec<PathBuf> {
+    if let Ok(home) = crate::portable::Home::current() {
+        if home.portable() {
+            return vec![home.assets("scores")];
+        }
+    }
     let mut dirs = vec![PathBuf::from("scores")];
     if let Ok(exe) = std::env::current_exe() {
         if let Some(d) = exe.parent() {

@@ -273,7 +273,7 @@ impl ChordBank {
     }
 
     fn path() -> Option<PathBuf> {
-        std::env::current_exe().ok().map(|p| p.with_file_name("chords_guitar.cfg"))
+        crate::portable::config_path("chords_guitar.cfg")
     }
 
     /// The saved sets, or the defaults when there is no file yet.

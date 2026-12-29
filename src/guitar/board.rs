@@ -1312,7 +1312,7 @@ pub struct SavedBoard {
 
 impl BoardBank {
     fn path() -> Option<PathBuf> {
-        std::env::current_exe().ok().map(|p| p.with_file_name("board_guitar.cfg"))
+        crate::portable::config_path("board_guitar.cfg")
     }
 
     pub fn new(lang: Lang) -> Self {

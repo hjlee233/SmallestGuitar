@@ -24,6 +24,9 @@
 // release builds open no console window on Windows
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod environment;
+
+use smallest_guitar::portable::Archive;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -90,6 +93,17 @@ fn window_conf() -> Conf {
 fn main() {
     smallest_guitar::platform::attach_console();
     let args: Vec<String> = std::env::args().collect();
+    match environment::startup(&args) {
+        Ok(true) => return,
+        Ok(false) => {}
+        Err(e) => {
+            eprintln!("Smallest Guitar: {e}");
+            if !args.iter().any(|s| matches!(s.as_str(), "--backup" | "--restore" | "--package" | "--package-clean")) {
+                rfd::MessageDialog::new().set_title("Smallest Guitar").set_description(e.to_string()).show();
+            }
+            std::process::exit(1);
+        }
+    }
     if let Some(i) = args.iter().position(|a| a == "--riff") {
         let path = args.get(i + 1).filter(|p| !p.starts_with("--")).cloned().unwrap_or_else(|| "riff.wav".to_owned());
         match render_riff(&path) {
@@ -130,7 +144,13 @@ fn main() {
     let chord = arg_num("--chord").filter(|c| (1..=7).contains(c)).map(|c| c as usize - 1);
     let capo = arg_num("--capo").map(|c| c.clamp(0, 9));
     let options = args.iter().any(|a| a == "--options");
-    let score = args.iter().position(|a| a == "--score").and_then(|i| args.get(i + 1)).cloned();
+    // Resolve caller-relative input before switching to the portable asset directory.
+    let score = args.iter().position(|a| a == "--score").and_then(|i| args.get(i + 1))
+        .map(|p| std::path::absolute(p).unwrap_or_else(|_| PathBuf::from(p)));
+    if let Err(e) = smallest_guitar::portable::Home::current().and_then(|home| home.enter_player()) {
+        rfd::MessageDialog::new().set_title("Smallest Guitar").set_description(e.to_string()).show();
+        std::process::exit(1);
+    }
     let autoplay = args.iter().any(|a| a == "--play");
     let rhythm_editor = args.iter().any(|a| a == "--rhythm-editor");
     let chord_sets = args.iter().any(|a| a == "--chord-sets");
@@ -148,7 +168,7 @@ struct Start {
     /// `--capo`: over the last preset's.
     capo: Option<i32>,
     options: bool,
-    score: Option<String>,
+    score: Option<PathBuf>,
     autoplay: bool,
     rhythm_editor: bool,
     /// Open the popup on its chord sets tab.
@@ -1805,13 +1825,30 @@ impl App {
     }
 
     /// The options screen takes all input while it is open.
-    fn update_options(&mut self) {
-        if let Some(o) = &mut self.options {
-            if o.update(&mut self.keys, self.lang) == OptionsResult::Closed {
+    fn update_options(&mut self) -> Option<PathBuf> {
+        let action = self.options.as_mut()?.update(&mut self.keys, self.lang);
+        match action {
+            OptionsResult::Open => {}
+            OptionsResult::Closed => {
                 self.options = None;
                 self.was_down = false;
             }
+            OptionsResult::Restore => return environment::choose_restore(self.lang),
+            OptionsResult::Backup | OptionsResult::Package => {
+                let kind = if action == OptionsResult::Backup { Archive::Backup } else { Archive::Personal };
+                environment::export(self.lang, kind, || self.flush_devices());
+            }
         }
+        None
+    }
+
+    // The board has delayed autosave, and a plugin editor can change the
+    // instrument between frames. Snapshot both before copying any files.
+    fn flush_devices(&self) -> std::io::Result<()> {
+        let path = smallest_guitar::portable::config_path("board_guitar.cfg")
+            .ok_or_else(|| std::io::Error::other("Missing config directory"))?;
+        std::fs::write(path, self.board_bank.serialize(&self.shared.board))?;
+        self.source.try_save()
     }
 
     fn draw_options(&self) {
@@ -2383,7 +2420,7 @@ async fn run(start: Start) {
         app.toggle_rhythm();
     }
     if let Some(p) = &start.score {
-        app.load_path(Path::new(p));
+        app.load_path(p);
         if start.autoplay {
             app.toggle_play();
         }
@@ -2391,9 +2428,13 @@ async fn run(start: Start) {
     if let Err(e) = &app.audio {
         eprintln!("audio unavailable: {e}");
     }
+    let mut restore = None;
     loop {
         if app.options.is_some() {
-            app.update_options();
+            if let Some(path) = app.update_options() {
+                restore = Some(path);
+                break;
+            }
         } else if app.editor.is_some() {
             app.update_editor();
         } else if app.board_ed.is_some() {
@@ -2421,10 +2462,18 @@ async fn run(start: Start) {
     app.close_source_ui();
     app.audio = Err(String::new());
     // the instrument's state as it is now
-    app.source.save();
+    let flushed = app.flush_devices();
+    let lang = app.lang;
     // every plugin is gone with the app; then the modules may clean up
     drop(app);
     smallest_guitar::vsthost::shutdown();
+    if let Some(path) = restore {
+        // Windows will keep a loaded VST3 locked until shutdown.
+        match flushed {
+            Ok(()) => environment::restore(&path, lang),
+            Err(e) => { rfd::MessageDialog::new().set_title("Smallest Guitar").set_description(e.to_string()).show(); }
+        }
+    }
 }
 
 #[cfg(test)]

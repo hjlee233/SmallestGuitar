@@ -58,6 +58,11 @@ fn same_file(a: &str, b: &str) -> bool {
 /// the plugin folders (a board moved to another machine or folder).
 fn locate(st: &PluginState) -> Option<PluginInfo> {
     let mut info = st.info()?;
+    if let Ok(home) = crate::portable::Home::current() {
+        if let Some(local) = home.relocated(&st.path) {
+            info.path = local;
+        }
+    }
     if info.path.exists() {
         return Some(info);
     }

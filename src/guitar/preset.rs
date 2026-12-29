@@ -162,7 +162,7 @@ impl PresetBank {
     }
 
     fn path() -> Option<PathBuf> {
-        std::env::current_exe().ok().map(|p| p.with_file_name("presets_guitar.cfg"))
+        crate::portable::config_path("presets_guitar.cfg")
     }
 
     /// The saved presets, or the defaults when there is no file yet.

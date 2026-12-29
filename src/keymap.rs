@@ -245,7 +245,7 @@ impl Keymap {
     }
 
     fn path(&self) -> Option<PathBuf> {
-        std::env::current_exe().ok().map(|p| p.with_file_name(format!("keys_{}.cfg", self.app)))
+        crate::portable::config_path(format!("keys_{}.cfg", self.app))
     }
 
     /// Read `id=Key,Key` lines (`-` = empty slot). Unknown ids and keys are skipped.
@@ -405,6 +405,7 @@ struct Layout {
     items: Vec<(Item, f32, f32)>,
     col_w: f32,
     content_h: f32,
+    environment: [Rect; 3],
     reset: Rect,
     close: Rect,
 }
@@ -420,6 +421,9 @@ pub struct OptionsScreen {
 #[derive(PartialEq, Eq, Debug)]
 pub enum OptionsResult {
     Open,
+    Backup,
+    Restore,
+    Package,
     Closed,
 }
 
@@ -427,7 +431,7 @@ impl OptionsScreen {
     fn layout(km: &Keymap) -> Layout {
         let (w, h) = (screen_width(), screen_height());
         let panel = Rect::new(30.0, 24.0, (w - 60.0).max(300.0), (h - 48.0).max(200.0));
-        let body = Rect::new(panel.x + 16.0, panel.y + 92.0, panel.w - 32.0, panel.h - 92.0 - 56.0);
+        let body = Rect::new(panel.x + 16.0, panel.y + 126.0, panel.w - 32.0, panel.h - 126.0 - 56.0);
         let cols = if body.w >= 900.0 { 2 } else { 1 };
         let col_w = body.w / cols as f32;
         // headers and rows in order
@@ -471,6 +475,10 @@ impl OptionsScreen {
             items,
             col_w,
             content_h,
+            environment: std::array::from_fn(|i| {
+                let w = ((body.w - 16.0) / 3.0).min(186.0);
+                Rect::new(body.x + (w + 8.0) * i as f32, panel.y + 77.0, w, 32.0)
+            }),
             reset: Rect::new(panel.right() - 380.0, by, 220.0, 32.0),
             close: Rect::new(panel.right() - 146.0, by, 130.0, 32.0),
         }
@@ -526,6 +534,11 @@ impl OptionsScreen {
         let m = Vec2::from(mouse_position());
         let left = is_mouse_button_pressed(MouseButton::Left);
         let right = is_mouse_button_pressed(MouseButton::Right);
+        if left {
+            for (r, action) in l.environment.iter().zip([OptionsResult::Backup, OptionsResult::Restore, OptionsResult::Package]) {
+                if r.contains(m) { return action; }
+            }
+        }
         if left && l.close.contains(m) {
             return OptionsResult::Closed;
         }
@@ -561,7 +574,10 @@ impl OptionsScreen {
         let p = l.panel;
         draw_rectangle(p.x, p.y, p.w, p.h, Color::from_rgba(32, 28, 26, 250));
         draw_rectangle_lines(p.x, p.y, p.w, p.h, 2.0, Color::from_rgba(240, 200, 130, 255));
-        text(pick(lang, T_TITLE), p.x + 18.0, p.y + 36.0, 28.0, Color::from_rgba(240, 200, 130, 255));
+        let title = if crate::portable::Home::current().is_ok_and(|home| home.portable()) {
+            pick(lang, ("Options - key bindings  /  Portable", "옵션 - 키 설정  /  포터블 모드"))
+        } else { pick(lang, T_TITLE) };
+        text(title, p.x + 18.0, p.y + 36.0, 28.0, Color::from_rgba(240, 200, 130, 255));
         text(pick(lang, T_HINT), p.x + 18.0, p.y + 64.0, 17.0, Color::from_rgba(200, 190, 175, 255));
 
         let m = Vec2::from(mouse_position());
@@ -623,7 +639,9 @@ impl OptionsScreen {
         } else if let Some((msg, _)) = &self.note {
             text(msg, p.x + 18.0, fy, 18.0, Color::from_rgba(255, 170, 120, 255));
         }
-        for (r, label) in [(l.reset, pick(lang, T_RESET)), (l.close, pick(lang, T_CLOSE))] {
+        let labels = [("Backup", "환경 백업"), ("Restore", "환경 복원"), ("Portable ZIP", "포터블 ZIP")];
+        let actions = l.environment.into_iter().zip(labels).map(|(r, label)| (r, pick(lang, label)));
+        for (r, label) in actions.chain([(l.reset, pick(lang, T_RESET)), (l.close, pick(lang, T_CLOSE))]) {
             let hot = r.contains(m);
             draw_rectangle(r.x, r.y, r.w, r.h, if hot { Color::from_rgba(90, 80, 70, 255) } else { Color::from_rgba(60, 54, 48, 255) });
             draw_rectangle_lines(r.x, r.y, r.w, r.h, 1.5, Color::from_rgba(200, 180, 150, 255));

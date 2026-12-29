@@ -43,7 +43,7 @@ pub const KOREAN_FONT_PATHS: &[&str] = &[
 ];
 
 fn settings_path() -> Option<PathBuf> {
-    std::env::current_exe().ok().map(|p| p.with_file_name("smallest_guitar.cfg"))
+    crate::portable::config_path("smallest_guitar.cfg")
 }
 
 /// Language from `--lang en|ko`, else the saved setting, else English.

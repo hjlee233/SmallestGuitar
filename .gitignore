@@ -9,3 +9,11 @@ smallest_guitar.cfg
 
 # third-party VST3 plugins (downloaded locally, not redistributed)
 /plugins/
+
+# Local environments and personal archives
+/config/
+/backups/
+/dist/
+/portable.flag
+*.zip
+*_guitar.cfg

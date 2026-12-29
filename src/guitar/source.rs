@@ -538,6 +538,9 @@ impl Drop for InstSlot {
 /// following its editor, saves it to `source_guitar.cfg`, and lets the old
 /// one go only once the audio thread has given it back.
 pub struct SourceHost {
+    // Keep the saved instrument for a later run if the destination PC
+    // doesn't have the plugin or its sample library installed yet.
+    unavailable: bool,
     dev: Option<Arc<PluginDev>>,
     /// Knob atomics for the device (an instrument shows no knobs, but the
     /// plugin device keeps its parameters there).
@@ -547,13 +550,13 @@ pub struct SourceHost {
 
 impl Default for SourceHost {
     fn default() -> Self {
-        Self { dev: None, params: Params::new(&DeviceState::new(Kind::Plugin, true, &[])), retired: Vec::new() }
+        Self { unavailable: false, dev: None, params: Params::new(&DeviceState::new(Kind::Plugin, true, &[])), retired: Vec::new() }
     }
 }
 
 impl SourceHost {
     fn path() -> Option<std::path::PathBuf> {
-        std::env::current_exe().ok().map(|p| p.with_file_name("source_guitar.cfg"))
+        crate::portable::config_path("source_guitar.cfg")
     }
 
     /// The saved choice, put on `shared` (an instrument that can't be
@@ -562,9 +565,17 @@ impl SourceHost {
         let mut host = Self::default();
         let saved = Self::path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| parse_source(&t));
         let err = match saved {
-            Some((st, knobs)) => host.start(shared, &st, &knobs).err(),
+            Some((mut st, knobs)) => {
+                let relocate = if st.name.eq_ignore_ascii_case("sfizz") {
+                    crate::portable::Home::current()
+                        .and_then(|home| crate::portable::relocate_sfizz(&home, &mut st.comp))
+                        .map_err(|e| e.to_string())
+                } else { Ok(()) };
+                relocate.and_then(|()| host.start(shared, &st, &knobs)).err()
+            }
             None => None,
         };
+        host.unavailable = err.is_some();
         (host, err)
     }
 
@@ -599,6 +610,7 @@ impl SourceHost {
                 shared.set_source(None);
             }
         }
+        self.unavailable = false;
         self.save();
         Ok(())
     }
@@ -620,13 +632,17 @@ impl SourceHost {
 
     /// Write the choice (and the instrument's own state) to its file.
     pub fn save(&self) {
+        let _ = self.try_save();
+    }
+
+    pub fn try_save(&self) -> std::io::Result<()> {
+        if self.unavailable { return Ok(()); }
         let line = match &self.dev {
             Some(d) => source_line(&d.state(), &std::array::from_fn(|k| self.params.knob(k))),
             None => "source model".to_owned(),
         };
-        if let Some(p) = Self::path() {
-            let _ = std::fs::write(p, line + "\n");
-        }
+        let path = Self::path().ok_or_else(|| std::io::Error::other("Missing config directory"))?;
+        std::fs::write(path, line + "\n")
     }
 }
 

@@ -1585,6 +1585,7 @@ dependencies = [
  "macroquad",
  "rfd",
  "roxmltree",
+ "tempfile",
  "vst3",
  "windows-sys 0.61.2",
  "zip",

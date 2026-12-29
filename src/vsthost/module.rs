@@ -152,14 +152,17 @@ pub fn scan_path(path: &Path) -> Result<Vec<PluginInfo>, String> {
 /// working folder, then the system VST3 folders.
 pub fn default_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Some(exe) = std::env::current_exe().ok() {
-        // next to the program, or (target/release/x.exe in a checkout) the project's plugins/
-        for dir in exe.ancestors().skip(1).take(4) {
-            dirs.push(dir.join("plugins"));
+    if let Ok(home) = crate::portable::Home::current() {
+        dirs.push(home.assets("plugins"));
+        if !home.portable() {
+            // Preserve project discovery for tests and example binaries.
+            for dir in home.root.ancestors().take(4) {
+                dirs.push(dir.join("plugins"));
+            }
+            if let Ok(cwd) = std::env::current_dir() {
+                dirs.push(cwd.join("plugins"));
+            }
         }
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        dirs.push(cwd.join("plugins"));
     }
     for var in ["CommonProgramFiles", "CommonProgramW6432"] {
         if let Ok(p) = std::env::var(var) {

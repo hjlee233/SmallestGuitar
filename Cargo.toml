@@ -5,6 +5,7 @@ edition = "2024"
 default-run = "smallest_guitar"
 
 [dependencies]
+tempfile = "3.27"
 cpal = "0.18.2"
 macroquad = "0.4.16"
 rfd = "0.15"

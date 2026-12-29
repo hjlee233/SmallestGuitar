@@ -525,7 +525,7 @@ impl RhythmBank {
     }
 
     fn path() -> Option<PathBuf> {
-        std::env::current_exe().ok().map(|p| p.with_file_name("rhythm_guitar.cfg"))
+        crate::portable::config_path("rhythm_guitar.cfg")
     }
 
     /// The saved bank, or the defaults when there is none (or it is unusable).
