@@ -1,0 +1,16 @@
+[package]
+name = "smallest_guitar"
+version = "0.1.0"
+edition = "2024"
+default-run = "smallest_guitar"
+
+[dependencies]
+cpal = "0.18.2"
+macroquad = "0.4.16"
+rfd = "0.15"
+roxmltree = "0.21.2"
+vst3 = "0.3.0"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi"] }

@@ -1,0 +1,11 @@
+/target
+demo.wav
+ode.wav
+*.wav
+smallest_guitar.cfg
+
+# shortcuts made by make-shortcuts (machine-specific paths)
+*.lnk
+
+# third-party VST3 plugins (downloaded locally, not redistributed)
+/plugins/
